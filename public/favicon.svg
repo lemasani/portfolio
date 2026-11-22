@@ -1,8 +1,59 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <title>Lemasani</title>
-  <!-- Enamel exhibit tag: signal orange, ink edge -->
-  <rect x="2" y="2" width="60" height="60" rx="10" fill="#ff5a1f" stroke="#16181d" stroke-width="4"/>
-  <!-- Stencilled L: condensed stem, stencil bridge gap, foot -->
-  <rect x="17" y="10" width="14" height="34" fill="#16181d"/>
-  <rect x="17" y="47" width="31" height="9" fill="#16181d"/>
+  <defs>
+    <!-- Polished chrome: sky above a hard horizon, warm floor bounce below -->
+    <linearGradient id="chrome" gradientUnits="userSpaceOnUse" x1="17" y1="10" x2="34" y2="56">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.22" stop-color="#dfe5ee"/>
+      <stop offset="0.44" stop-color="#8d97a6"/>
+      <stop offset="0.5" stop-color="#2c3038"/>
+      <stop offset="0.56" stop-color="#6d6153"/>
+      <stop offset="0.74" stop-color="#e8dccb"/>
+      <stop offset="0.9" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#9aa3b0"/>
+    </linearGradient>
+    <!-- Same metal turned for the rim so the bevel catches light from the other side -->
+    <linearGradient id="rim" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.35" stop-color="#9aa3b0"/>
+      <stop offset="0.5" stop-color="#3a3f48"/>
+      <stop offset="0.65" stop-color="#c8ced8"/>
+      <stop offset="1" stop-color="#5d6470"/>
+    </linearGradient>
+    <!-- Ink plate with a faint lacquer sheen -->
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b2f37"/>
+      <stop offset="0.5" stop-color="#16181d"/>
+      <stop offset="1" stop-color="#0b0c0f"/>
+    </linearGradient>
+    <!-- Specular glint across the letter -->
+    <linearGradient id="glint" gradientUnits="userSpaceOnUse" x1="10" y1="6" x2="54" y2="60">
+      <stop offset="0.3" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="0.42" stop-color="#ffffff" stop-opacity="0.85"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="letter">
+      <rect x="17" y="10" width="14" height="34"/>
+      <rect x="17" y="47" width="31" height="9"/>
+    </clipPath>
+  </defs>
+
+  <!-- Exhibit tag: ink plate, chrome bezel -->
+  <rect x="2" y="2" width="60" height="60" rx="10" fill="url(#plate)"/>
+  <rect x="3.5" y="3.5" width="57" height="57" rx="8.5" fill="none" stroke="url(#rim)" stroke-width="3"/>
+
+  <!-- Stencilled L: drop shadow, chrome body, glint, top-edge highlight -->
+  <g fill="#000" opacity="0.55">
+    <rect x="18" y="11.5" width="14" height="34"/>
+    <rect x="18" y="48.5" width="31" height="9"/>
+  </g>
+  <g fill="url(#chrome)">
+    <rect x="17" y="10" width="14" height="34"/>
+    <rect x="17" y="47" width="31" height="9"/>
+  </g>
+  <rect x="10" y="6" width="44" height="54" fill="url(#glint)" clip-path="url(#letter)"/>
+  <g fill="#ffffff" opacity="0.9">
+    <rect x="17" y="10" width="14" height="1"/>
+    <rect x="31" y="47" width="17" height="1"/>
+  </g>
 </svg>
