@@ -29,6 +29,6 @@ This is a **TanStack Start** SSR app (React 19) deployed to **Cloudflare Workers
 
 **Motion** — GSAP (+ ScrollTrigger) via `getGsap()` in `src/lib/motion.ts`; scroll entrances are declared with `data-reveal="hinge|stamp|print|flip|rack"` and wired by `useHallReveals`. Content must stay visible without JS; every animation has a reduced-motion path.
 
-**3D** — `@react-three/fiber` and `@react-three/drei` power `SyncScene` (Exhibit 01) and `BellScene` (front desk). Three.js must stay client-only: load scenes with `React.lazy` inside `<ClientOnly>` so they never run during SSR on the Worker.
+**3D** — `@react-three/fiber` and `@react-three/drei` power `SyncScene` (Exhibit 01), `BuildingScene` (This building) and `BellScene` (front desk). Their models are GLB files in `public/hall/models/`, loaded with `useHallModel` from `src/components/hall/hall-model.tsx`; parts are moved by name, in millimetres with Z up. The files hold shapes only: finishes (birch, enamel, steel, glass) come from `src/components/hall/hall-materials.ts`, and shared light and shadows from `GalleryLight`. Three.js must stay client-only: load scenes with `React.lazy` inside `<ClientOnly>` so they never run during SSR on the Worker.
 
 **Deployment** — The app runs as a Cloudflare Worker. `wrangler.jsonc` configures the Worker. The SSR entry point is `@tanstack/react-start/server-entry`.

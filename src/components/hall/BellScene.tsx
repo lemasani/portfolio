@@ -1,7 +1,9 @@
-import { useEffect, useRef } from 'react'
+import { Suspense, useEffect, useMemo, useRef } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { ContactShadows } from '@react-three/drei'
 import * as THREE from 'three'
+import { GalleryLight, MODELS, useHallModel } from './hall-model'
+import { dress, useFinishes } from './hall-materials'
 
 interface BellSceneProps {
   ring: number
@@ -11,10 +13,22 @@ interface BellSceneProps {
 }
 
 const RINGS = 3
+/** How far the knob can drop before it meets the nut, in millimetres. */
+const KNOB_TRAVEL = 8
+const KNOB_REST = 135
 
 function Bell({ ring, reduced, onRing }: Omit<BellSceneProps, 'active'>) {
-  const dome = useRef<THREE.Group>(null)
-  const plunger = useRef<THREE.Group>(null)
+  const { root, parts } = useHallModel(MODELS.bell)
+  const finishes = useFinishes()
+  const dome = useMemo(() => {
+    dress(parts.bell_base, finishes.coated('#1a1c21'))
+    dress(parts.bell_dome, finishes.paint('#ff5a1f', 1))
+    for (const name of ['bell_ring', 'bell_screws', 'bell_hammer', 'bell_nut', 'bell_plunger']) {
+      dress(parts[name], finishes.metal('#d9dce1', 0.16))
+    }
+    dress(parts.bell_works, finishes.metal('#a9adb6', 0.35))
+    return [parts.bell_dome, parts.bell_nut]
+  }, [parts, finishes])
   const rig = useRef<THREE.Group>(null)
   const waves = useRef<(THREE.Mesh | null)[]>([])
   const strike = useRef(0)
@@ -32,15 +46,10 @@ function Bell({ ring, reduced, onRing }: Omit<BellSceneProps, 'active'>) {
     strike.current *= Math.pow(0.03, delta)
     const s = strike.current
 
-    if (plunger.current) {
-      // Plunger snaps down, then springs back up.
-      plunger.current.position.y = 1.32 - Math.min(1, s * 3) * 0.16
-    }
-    if (dome.current) {
-      const shake = reduced ? 0 : Math.sin(state.clock.elapsedTime * 46) * 0.06 * s
-      dome.current.rotation.z = shake
-      dome.current.rotation.x = shake * 0.6
-    }
+    // Knob snaps down, then springs back up.
+    parts.bell_plunger.position.z = KNOB_REST - Math.min(1, s * 3) * KNOB_TRAVEL
+    const shake = reduced ? 0 : Math.sin(state.clock.elapsedTime * 46) * 0.03 * s
+    for (const part of dome) part.rotation.set(shake * 0.6, shake, 0)
     if (rig.current && !reduced) {
       rig.current.rotation.y = THREE.MathUtils.lerp(rig.current.rotation.y, pointer.x * 0.35, 0.05)
       rig.current.rotation.x = THREE.MathUtils.lerp(rig.current.rotation.x, -pointer.y * 0.12, 0.05)
@@ -78,29 +87,7 @@ function Bell({ ring, reduced, onRing }: Omit<BellSceneProps, 'active'>) {
           document.body.style.cursor = ''
         }}
       >
-        {/* Base */}
-        <mesh position={[0, 0.12, 0]} castShadow>
-          <cylinderGeometry args={[1.35, 1.45, 0.24, 64]} />
-          <meshStandardMaterial color="#16181d" roughness={0.45} />
-        </mesh>
-        {/* Dome */}
-        <group ref={dome} position={[0, 0.24, 0]}>
-          <mesh castShadow>
-            <sphereGeometry args={[1.08, 64, 32, 0, Math.PI * 2, 0, Math.PI / 2]} />
-            <meshStandardMaterial color="#ff5a1f" roughness={0.28} metalness={0.15} side={THREE.DoubleSide} />
-          </mesh>
-        </group>
-        {/* Plunger */}
-        <group ref={plunger} position={[0, 1.32, 0]}>
-          <mesh position={[0, 0, 0]}>
-            <cylinderGeometry args={[0.07, 0.07, 0.3, 16]} />
-            <meshStandardMaterial color="#d9dbe0" roughness={0.3} metalness={0.6} />
-          </mesh>
-          <mesh position={[0, 0.2, 0]} castShadow>
-            <sphereGeometry args={[0.17, 32, 16]} />
-            <meshStandardMaterial color="#d9dbe0" roughness={0.25} metalness={0.6} />
-          </mesh>
-        </group>
+        <primitive object={root} />
       </group>
 
       {/* Sound rings */}
@@ -130,7 +117,8 @@ export default function BellScene(props: BellSceneProps) {
       frameloop={props.active ? 'always' : 'demand'}
       dpr={[1, 1.75]}
       camera={{ position: [0, 3.6, 7.6], fov: 30 }}
-      gl={{ antialias: true, alpha: true }}
+      shadows={{ type: THREE.VSMShadowMap }}
+      gl={{ antialias: true, alpha: true, toneMapping: THREE.NeutralToneMapping }}
       onCreated={({ camera }) => camera.lookAt(0, 0.45, 0)}
       fallback={
         <p className="absolute inset-x-6 top-1/2 max-w-[34ch] -translate-y-1/2 text-[1rem] text-ink-soft">
@@ -139,10 +127,10 @@ export default function BellScene(props: BellSceneProps) {
       }
       aria-hidden
     >
-      <hemisphereLight args={['#ffffff', '#c9b48f', 1.2]} />
-      <directionalLight position={[3, 6, 4]} intensity={2} />
-      <directionalLight position={[-4, 2, -2]} intensity={0.5} />
-      <Bell ring={props.ring} reduced={props.reduced} onRing={props.onRing} />
+      <GalleryLight floor={-0.55} reach={3.2} shadowOpacity={0.28} />
+      <Suspense fallback={null}>
+        <Bell ring={props.ring} reduced={props.reduced} onRing={props.onRing} />
+      </Suspense>
     </Canvas>
   )
 }

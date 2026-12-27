@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { ContactShadows, QuadraticBezierLine } from '@react-three/drei'
+import { ContactShadows, QuadraticBezierLine, useGLTF, useTexture } from '@react-three/drei'
 import * as THREE from 'three'
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import { GalleryLight, MODELS, useHallModel } from './hall-model'
+import { dress, projectUv, useFinishes } from './hall-materials'
 
 /*
  * Exhibit 01: offline-first sync, dramatized.
@@ -44,6 +45,9 @@ interface BlockState {
 }
 
 const COLORS = ['#ff5a1f', '#2f9e5b', '#f2c230', '#f7f7f5']
+/** The play mark on each block: ink on yellow and white, white on the rest. */
+const MARKS = ['#f7f7f5', '#f7f7f5', '#16181d', '#16181d']
+const SCREEN = '/hall/yournextepisode-phone.webp'
 const BLOCK = 0.42
 const PHONE = new THREE.Vector3(-1.85, 0, 0.55)
 const PHONE_TOP = 0.11
@@ -54,7 +58,11 @@ const SHELF_ROWS = 3
 const MAX_QUEUE = 14
 const MAX_LANDED = SHELF_COLS * SHELF_ROWS
 
-const geometry = new RoundedBoxGeometry(BLOCK, BLOCK, BLOCK, 3, 0.07)
+const DEVICE_PARTS = ['device_body', 'device_glass', 'device_screen', 'mast', 'lamp_bezel', 'signal_lamp']
+const CUBE_PARTS = ['cube1', 'cube_mark']
+
+useGLTF.preload(MODELS.sync, false, false)
+useTexture.preload(SCREEN)
 
 function easeOutExpo(x: number) {
   return x >= 1 ? 1 : 1 - Math.pow(2, -10 * x)
@@ -77,7 +85,7 @@ function slotPosition(slot: number, out: THREE.Vector3) {
 
 function Rig({ online, reduced, jolt, onStats }: Omit<SyncSceneProps, 'active'>) {
   const blocks = useRef<BlockState[]>([])
-  const meshes = useRef(new Map<number, THREE.Mesh>())
+  const meshes = useRef(new Map<number, THREE.Group>())
   const [ids, setIds] = useState<number[]>([])
   const nextId = useRef(1)
   const spawnClock = useRef(0.4)
@@ -85,14 +93,102 @@ function Rig({ online, reduced, jolt, onStats }: Omit<SyncSceneProps, 'active'>)
   const lastStats = useRef('')
   const rig = useRef<THREE.Group>(null)
   const phone = useRef<THREE.Group>(null)
-  const antennaTip = useRef<THREE.MeshStandardMaterial>(null)
   const link = useRef<any>(null)
   const bump = useRef(0)
   const freeSlots = useRef<number[]>(Array.from({ length: MAX_LANDED }, (_, i) => i))
   const onlineRef = useRef(online)
   const { viewport, pointer } = useThree()
+  const { root, parts } = useHallModel(MODELS.sync)
 
-  const fit = Math.min(1, viewport.width / 7.4)
+  const finishes = useFinishes()
+  const screenTexture = useTexture(SCREEN)
+
+  // Split the model: the device jolts on its own, the shelf stands still, and
+  // the one block in the file is the shape of every episode.
+  const { device, shelf, lamp, block, mark, paints } = useMemo(() => {
+    const toScene = new THREE.Matrix4().makeRotationX(-Math.PI / 2).scale(new THREE.Vector3(0.01, 0.01, 0.01))
+    const shape = (name: string) => projectUv(parts[name].geometry, 60).applyMatrix4(toScene)
+
+    const pick = (keep: (name: string) => boolean) => {
+      const copy = root.clone(true)
+      const own: Record<string, THREE.Mesh> = {}
+      copy.traverse((node) => {
+        if ((node as THREE.Mesh).isMesh) own[node.name] = node as THREE.Mesh
+      })
+      for (const name of Object.keys(own)) {
+        if (keep(name)) continue
+        own[name].removeFromParent()
+        delete own[name]
+      }
+      return { copy, own }
+    }
+
+    const phone = pick((name) => DEVICE_PARTS.includes(name))
+    dress(phone.own.device_body, finishes.metal('#3b3e45', 0.34))
+    dress(phone.own.device_glass, finishes.glass())
+    dress(phone.own.mast, finishes.metal('#c9ccd2', 0.22))
+    dress(phone.own.lamp_bezel, finishes.metal('#c9ccd2', 0.22))
+
+    // The app itself on the screen, cropped to fill it.
+    const display = phone.own.device_screen
+    display.geometry = display.geometry.clone()
+    display.geometry.computeBoundingBox()
+    const { min, max } = display.geometry.boundingBox as THREE.Box3
+    const points = display.geometry.getAttribute('position')
+    const image = screenTexture.image as { width: number; height: number }
+    const shown = Math.min(1, ((max.y - min.y) / (max.x - min.x)) * (image.width / image.height))
+    const uv = new Float32Array(points.count * 2)
+    for (let i = 0; i < points.count; i++) {
+      uv[i * 2] = (points.getX(i) - min.x) / (max.x - min.x)
+      uv[i * 2 + 1] = 1 - shown + ((points.getY(i) - min.y) / (max.y - min.y)) * shown
+    }
+    display.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
+    const picture = screenTexture.clone()
+    picture.colorSpace = THREE.SRGBColorSpace
+    picture.anisotropy = 8
+    picture.needsUpdate = true
+    display.material = new THREE.MeshPhysicalMaterial({
+      color: '#1c1c1c',
+      map: picture,
+      emissive: '#ffffff',
+      emissiveMap: picture,
+      emissiveIntensity: 0.92,
+      roughness: 0.16,
+      clearcoat: 1,
+      clearcoatRoughness: 0.05,
+    })
+    display.receiveShadow = true
+
+    const lampMaterial = new THREE.MeshPhysicalMaterial({ roughness: 0.18, clearcoat: 1, emissiveIntensity: 0.75 })
+    phone.own.signal_lamp.material = lampMaterial
+
+    const stand = pick((name) => !CUBE_PARTS.includes(name) && !DEVICE_PARTS.includes(name))
+    dress(stand.own.stand_base, finishes.coated('#1d1f25'))
+    dress(stand.own.stand_post, finishes.metal('#c9ccd2', 0.26))
+    dress(stand.own.shelf_board, finishes.birch, 'z')
+    dress(stand.own.shelf_top, finishes.paint('#f1f1ee', 0.15))
+    dress(stand.own.cloud_white, finishes.paint('#fbfbf9', 0.2))
+    dress(stand.own.cloud_ply, finishes.birch, 'y')
+
+    return {
+      device: phone.copy,
+      shelf: stand.copy,
+      lamp: lampMaterial,
+      block: shape('cube1'),
+      mark: shape('cube_mark'),
+      paints: COLORS.map((color, i) => ({ body: finishes.paint(color, 0.4), mark: finishes.paint(MARKS[i], 0.2) })),
+    }
+  }, [root, parts, finishes, screenTexture])
+
+  useEffect(
+    () => () => {
+      block.dispose()
+      mark.dispose()
+    },
+    [block, mark],
+  )
+
+  const fit = Math.min(1, viewport.width / 8.2)
 
   // Network toggled: drain the queue when back online.
   useEffect(() => {
@@ -147,7 +243,7 @@ function Rig({ online, reduced, jolt, onStats }: Omit<SyncSceneProps, 'active'>)
       to: new THREE.Vector3(),
       pos: new THREE.Vector3(PHONE.x + (Math.random() - 0.5) * 0.5, PHONE_TOP + BLOCK / 2, PHONE.z + 0.45),
       scale: 0,
-      spin: (Math.random() - 0.5) * 0.6,
+      spin: (Math.random() - 0.5) * 0.2,
       wobble: 0,
       queueIndex: -1,
       slot: -1,
@@ -232,14 +328,17 @@ function Rig({ online, reduced, jolt, onStats }: Omit<SyncSceneProps, 'active'>)
           const sway = reduced ? 0 : Math.sin(state.clock.elapsedTime * 2.2 + block.queueIndex * 0.35) * 0.012 * block.queueIndex
           mesh.position.x += sway
         }
-        const flight = block.phase === 'fly' ? Math.max(0, block.t - block.delay * speed) : 0
+        // One full turn in the air, so each block lands square.
+        const air = block.phase === 'fly' ? easeInOutCubic(THREE.MathUtils.clamp((block.t - block.delay * speed) / 0.95, 0, 1)) : 0
+        const tip = Math.sin(air * Math.PI) * 0.5
         mesh.rotation.set(
-          block.wobble * Math.sin(block.t * 18) * 0.5,
-          block.spin + flight * 2.4,
-          block.wobble * Math.cos(block.t * 16) * 0.5,
+          tip + block.wobble * Math.sin(block.t * 18) * 0.18,
+          block.spin + air * Math.PI * 2,
+          -tip * 0.6 + block.wobble * Math.cos(block.t * 16) * 0.18,
         )
-        const squash = block.phase === 'landed' ? 1 - block.wobble * 0.25 * Math.max(0, Math.sin(block.t * 20)) : 1
-        mesh.scale.set(block.scale, block.scale * squash, block.scale)
+        // Wood doesn't squash: it hops and settles.
+        if (block.phase !== 'fly') mesh.position.y += Math.abs(Math.sin(block.t * 13)) * block.wobble * 0.12
+        mesh.scale.setScalar(block.scale)
       }
     }
 
@@ -266,9 +365,9 @@ function Rig({ online, reduced, jolt, onStats }: Omit<SyncSceneProps, 'active'>)
       if (onlineRef.current && !reduced) material.dashOffset -= delta * 1.4
       material.opacity = THREE.MathUtils.lerp(material.opacity, onlineRef.current ? 0.95 : 0.22, 0.12)
     }
-    if (antennaTip.current) {
-      antennaTip.current.color.set(onlineRef.current ? '#2f9e5b' : '#ff5a1f')
-    }
+    // Signal lamp: green when online, orange when cut.
+    lamp.color.set(onlineRef.current ? '#2f9e5b' : '#ff5a1f')
+    lamp.emissive.copy(lamp.color)
 
     const stats = { queued: queuedCount(), synced: synced.current }
     const key = `${stats.queued}:${stats.synced}`
@@ -280,49 +379,14 @@ function Rig({ online, reduced, jolt, onStats }: Omit<SyncSceneProps, 'active'>)
 
   return (
     <group ref={rig} scale={fit} position={[0, -0.35, 0]}>
-      {/* Device: a phone lying on the plinth */}
-      <group ref={phone} position={PHONE.toArray()}>
-        <mesh castShadow receiveShadow>
-          <boxGeometry args={[1.7, 0.2, 2.9]} />
-          <meshStandardMaterial color="#16181d" roughness={0.55} metalness={0.2} />
-        </mesh>
-        <mesh position={[0, 0.101, 0.05]} rotation={[-Math.PI / 2, 0, 0]}>
-          <planeGeometry args={[1.48, 2.6]} />
-          <meshStandardMaterial color="#26324f" roughness={0.3} emissive="#1b2a55" emissiveIntensity={0.35} />
-        </mesh>
-        {/* Antenna: green when online, orange when cut */}
-        <mesh position={[0.62, 0.5, -1.25]}>
-          <cylinderGeometry args={[0.035, 0.035, 0.8, 12]} />
-          <meshStandardMaterial color="#16181d" />
-        </mesh>
-        <mesh position={[0.62, 0.95, -1.25]}>
-          <sphereGeometry args={[0.13, 24, 16]} />
-          <meshStandardMaterial ref={antennaTip} color="#2f9e5b" roughness={0.4} />
-        </mesh>
+      <group ref={phone}>
+        <primitive object={device} />
       </group>
-
-      {/* Cloud shelf */}
-      <group position={SHELF.toArray()}>
-        <mesh castShadow receiveShadow>
-          <boxGeometry args={[2.8, 0.2, 1.9]} />
-          <meshStandardMaterial color="#f4f4f2" roughness={0.8} />
-        </mesh>
-        {[
-          [-0.95, 0.42, -0.85, 0.5],
-          [-0.25, 0.62, -0.95, 0.66],
-          [0.55, 0.5, -0.9, 0.56],
-          [1.1, 0.34, -0.8, 0.4],
-        ].map(([x, y, z, r]) => (
-          <mesh key={`${x}`} position={[x, y, z]} castShadow>
-            <sphereGeometry args={[r, 32, 20]} />
-            <meshStandardMaterial color="#ffffff" roughness={0.9} />
-          </mesh>
-        ))}
-      </group>
+      <primitive object={shelf} />
 
       <QuadraticBezierLine
         ref={link}
-        start={[PHONE.x + 0.62, 0.95, PHONE.z - 1.25]}
+        start={[-1.27, 1.0, -0.78]}
         end={[SHELF.x - 1.2, SHELF.y + 0.1, SHELF.z]}
         mid={[0, 3.6, -0.4]}
         color="#ffffff"
@@ -336,20 +400,20 @@ function Rig({ online, reduced, jolt, onStats }: Omit<SyncSceneProps, 'active'>)
       />
 
       {ids.map((id) => {
-        const block = blocks.current.find((b) => b.id === id)
-        if (!block) return null
+        const entry = blocks.current.find((b) => b.id === id)
+        if (!entry) return null
+        const paint = paints[id % COLORS.length]
         return (
-          <mesh
+          <group
             key={id}
-            geometry={geometry}
-            castShadow
-            ref={(mesh) => {
-              if (mesh) meshes.current.set(id, mesh)
+            ref={(group) => {
+              if (group) meshes.current.set(id, group)
             }}
             scale={0}
             onClick={(event) => {
               event.stopPropagation()
-              block.wobble = 1
+              entry.wobble = 1
+              entry.t = entry.phase === 'landed' || entry.phase === 'queued' ? Math.max(entry.t, 1) : entry.t
             }}
             onPointerOver={() => {
               document.body.style.cursor = 'pointer'
@@ -358,12 +422,13 @@ function Rig({ online, reduced, jolt, onStats }: Omit<SyncSceneProps, 'active'>)
               document.body.style.cursor = ''
             }}
           >
-            <meshStandardMaterial color={block.color} roughness={0.45} />
-          </mesh>
+            <mesh geometry={block} material={paint.body} castShadow receiveShadow />
+            <mesh geometry={mark} material={paint.mark} receiveShadow />
+          </group>
         )
       })}
 
-      <ContactShadows position={[PHONE.x, -0.1, PHONE.z]} scale={[5, 5]} blur={2.4} far={1.6} opacity={0.45} color="#0b1640" />
+      <ContactShadows position={[0, -0.095, 0]} scale={[9, 6]} blur={1.6} far={0.5} opacity={0.55} color="#060d2e" frames={reduced ? 1 : Infinity} />
     </group>
   )
 }
@@ -377,7 +442,8 @@ export default function SyncScene(props: SyncSceneProps) {
       frameloop={props.active ? 'always' : 'demand'}
       dpr={lowPower ? 1 : [1, 1.75]}
       camera={{ position: [0, 5.4, 8.4], fov: 34 }}
-      gl={{ antialias: !lowPower, alpha: true }}
+      shadows={{ type: THREE.VSMShadowMap }}
+      gl={{ antialias: !lowPower, alpha: true, toneMapping: THREE.NeutralToneMapping }}
       onCreated={({ camera }) => camera.lookAt(0, 0.85, 0)}
       fallback={
         <p className="absolute inset-x-6 bottom-16 max-w-[34ch] text-[0.95rem] text-placard">
@@ -386,10 +452,10 @@ export default function SyncScene(props: SyncSceneProps) {
       }
       aria-hidden
     >
-      <hemisphereLight args={['#ffffff', '#2a3f9e', 1.25]} />
-      <directionalLight position={[4, 9, 6]} intensity={1.9} />
-      <directionalLight position={[-6, 3, 2]} intensity={0.45} color="#ffd9c4" />
-      <Rig online={props.online} reduced={props.reduced} jolt={props.jolt} onStats={props.onStats} />
+      <GalleryLight floor={-0.45} reach={5} shadowColor="#060d2e" shadowOpacity={0.5} light={lowPower} />
+      <Suspense fallback={null}>
+        <Rig online={props.online} reduced={props.reduced} jolt={props.jolt} onStats={props.onStats} />
+      </Suspense>
     </Canvas>
   )
 }

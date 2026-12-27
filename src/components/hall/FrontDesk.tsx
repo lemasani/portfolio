@@ -2,6 +2,7 @@ import { Suspense, lazy, useRef, useState } from 'react'
 import { ClientOnly } from '@tanstack/react-router'
 import { ArrowUpRight, BellRing, Github, Linkedin } from 'lucide-react'
 import { useInView, useReducedMotion } from '@/lib/use-reduced-motion'
+import { ModelBoundary } from './ModelBoundary'
 
 const BellScene = lazy(() => import('./BellScene'))
 
@@ -76,7 +77,15 @@ export default function FrontDesk() {
               <ClientOnly fallback={null}>
                 <Suspense fallback={null}>
                   <div className="absolute inset-0">
-                    <BellScene ring={ring} active={active} reduced={reduced} onRing={ringBell} />
+                    <ModelBoundary
+                      fallback={
+                        <p className="absolute inset-x-6 top-1/2 max-w-[34ch] -translate-y-1/2 text-[1rem] text-ink-soft">
+                          The bell couldn't load. The button below still copies my email.
+                        </p>
+                      }
+                    >
+                      <BellScene ring={ring} active={active} reduced={reduced} onRing={ringBell} />
+                    </ModelBoundary>
                   </div>
                 </Suspense>
               </ClientOnly>
