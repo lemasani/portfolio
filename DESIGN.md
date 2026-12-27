@@ -185,7 +185,7 @@ It is a light theme by use scene (daylit desks, bright gallery light). It reject
 - One family at three widths (125% / 112% / 72%), a stencil for exhibit numerals only, mono for code only.
 - Depth from physical objects only: plywood drop, button skirts, device shadows inside a stage.
 - Object-specific GSAP reveals, visible by default, skipped entirely under reduced motion.
-- Two Three.js scenes (sync demo, front-desk bell), lazy and client-only, paused off screen.
+- Three Three.js scenes (sync demo, this building, front-desk bell), lazy and client-only, paused off screen. Their models are GLB files in `public/hall/models/`.
 
 ## Colors
 

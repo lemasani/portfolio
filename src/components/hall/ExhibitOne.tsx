@@ -4,6 +4,7 @@ import { ArrowDown } from 'lucide-react'
 import { EASE, getGsap, useIsomorphicLayoutEffect } from '@/lib/motion'
 import { useInView, useReducedMotion } from '@/lib/use-reduced-motion'
 import type { SyncStats } from './SyncScene'
+import { ModelBoundary } from './ModelBoundary'
 
 const SyncScene = lazy(() => import('./SyncScene'))
 
@@ -93,7 +94,15 @@ export default function ExhibitOne() {
           <ClientOnly fallback={null}>
             <Suspense fallback={null}>
               <div className="absolute inset-0">
-                <SyncScene online={online} active={active} reduced={reduced} jolt={jolt} onStats={onStats} />
+                <ModelBoundary
+                  fallback={
+                    <p className="absolute inset-x-6 bottom-16 max-w-[34ch] text-[0.95rem] text-placard">
+                      This exhibit couldn't load. The placard explains what it shows.
+                    </p>
+                  }
+                >
+                  <SyncScene online={online} active={active} reduced={reduced} jolt={jolt} onStats={onStats} />
+                </ModelBoundary>
               </div>
             </Suspense>
           </ClientOnly>

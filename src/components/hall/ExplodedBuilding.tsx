@@ -1,6 +1,11 @@
-import { useRef, useState } from 'react'
+import { Suspense, lazy, useRef, useState } from 'react'
+import { ClientOnly } from '@tanstack/react-router'
 import { cn } from '@/lib/utils'
 import { getGsap, useIsomorphicLayoutEffect } from '@/lib/motion'
+import { useInView, useReducedMotion } from '@/lib/use-reduced-motion'
+import { ModelBoundary } from './ModelBoundary'
+
+const BuildingScene = lazy(() => import('./BuildingScene'))
 
 const layers = [
   {
@@ -29,14 +34,44 @@ const layers = [
   },
 ] as const
 
+function FlatPlates() {
+  return (
+    <div className="absolute inset-0 flex items-center justify-center [perspective:1800px]" aria-hidden>
+      <div className="relative h-[150px] w-[210px] translate-y-14 [transform-style:preserve-3d] [transform:rotateX(58deg)_rotateZ(-40deg)] sm:h-[190px] sm:w-[270px]">
+        {layers.map((layer, i) => (
+          <div
+            key={layer.name}
+            className="absolute inset-0 [transform-style:preserve-3d]"
+            style={{ transform: `translateZ(${i * 56}px)` }}
+          >
+            <div className={cn('absolute inset-0 translate-z-[-12px] rounded-md', layer.edge)} />
+            <div
+              className={cn('absolute inset-0 flex items-end rounded-md border-[3px] border-ink p-3', layer.face)}
+            >
+              <span className="type-label text-[0.8rem] leading-tight sm:text-[0.95rem]">{layer.name}</span>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 /**
- * Exhibit 03's display case: an exploded view of this site.
+ * This building's display case: an exploded view of this site.
  * Desktop with motion: the case pins and scrolling pulls the layers apart.
  * Phones and reduced motion: the layers are shown already apart, in order.
+ * Before the model loads, or without WebGL, flat CSS plates stand in for it.
  */
 export default function ExplodedBuilding() {
   const rootRef = useRef<HTMLDivElement>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
+  // 0: stacked, 1: fully apart. Read by the 3D scene on every frame.
+  const spread = useRef(1)
   const [active, setActive] = useState(layers.length - 1)
+  const reduced = useReducedMotion()
+  const near = useInView(stageRef, '600px')
+  const visible = useInView(stageRef, '0px')
 
   useIsomorphicLayoutEffect(() => {
     const root = rootRef.current
@@ -46,8 +81,7 @@ export default function ExplodedBuilding() {
 
     mm.add('(min-width: 1024px) and (prefers-reduced-motion: no-preference)', () => {
       setActive(-1)
-      const plates = gsap.utils.toArray<HTMLElement>('[data-plate]', root)
-      gsap.set(plates, { z: (i: number) => i * 16 })
+      spread.current = 0
       const tl = gsap.timeline({
         scrollTrigger: {
           trigger: root,
@@ -61,9 +95,11 @@ export default function ExplodedBuilding() {
           },
         },
       })
-      tl.to(plates, { z: (i: number) => i * 82, ease: 'none', duration: 1 }, 0)
-        .to('[data-iso]', { rotateZ: -32, y: 96, ease: 'none', duration: 1 }, 0)
-      return () => setActive(layers.length - 1)
+      tl.to(spread, { current: 1, ease: 'none', duration: 1 })
+      return () => {
+        spread.current = 1
+        setActive(layers.length - 1)
+      }
     })
 
     return () => mm.revert()
@@ -72,31 +108,23 @@ export default function ExplodedBuilding() {
   return (
     <div ref={rootRef} className="grid items-center gap-8 lg:grid-cols-[1.15fr_1fr] lg:gap-12">
       <div className="ply-frame">
-        <div className="relative isolate flex h-[340px] items-center justify-center overflow-hidden rounded-[3px] bg-wall-deep [contain:paint] [perspective:1800px] sm:h-[460px] lg:h-[520px]">
-          <div
-            data-iso
-            className="relative h-[150px] w-[210px] translate-y-14 [transform-style:preserve-3d] [transform:rotateX(58deg)_rotateZ(-40deg)] sm:h-[190px] sm:w-[270px]"
-          >
-            {layers.map((layer, i) => (
-              <div
-                key={layer.name}
-                data-plate
-                className="absolute inset-0 [transform-style:preserve-3d]"
-                style={{ transform: `translateZ(${i * 56}px)` }}
-              >
-                <div className={cn('absolute inset-0 translate-z-[-12px] rounded-md', layer.edge)} />
-                <div
-                  className={cn(
-                    'absolute inset-0 flex items-end rounded-md border-[3px] border-ink p-3 transition-[filter] duration-300',
-                    layer.face,
-                    active >= 0 && active !== i && 'brightness-[0.92]',
-                  )}
-                >
-                  <span className="type-label text-[0.8rem] leading-tight sm:text-[0.95rem]">{layer.name}</span>
-                </div>
-              </div>
-            ))}
-          </div>
+        <div
+          ref={stageRef}
+          className="relative isolate h-[340px] overflow-hidden rounded-[3px] bg-wall-deep [contain:paint] sm:h-[460px] lg:h-[520px]"
+        >
+          {near ? (
+            <ClientOnly fallback={<FlatPlates />}>
+              <ModelBoundary fallback={<FlatPlates />}>
+                <Suspense fallback={<FlatPlates />}>
+                  <div className="absolute inset-0">
+                    <BuildingScene spread={spread} active={active} visible={visible} reduced={reduced} fallback={<FlatPlates />} />
+                  </div>
+                </Suspense>
+              </ModelBoundary>
+            </ClientOnly>
+          ) : (
+            <FlatPlates />
+          )}
         </div>
       </div>
 
